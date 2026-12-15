@@ -1,84 +1,87 @@
 # PetPlanner — Flowchart
 
-Dokumen ini berisi flowchart alur aplikasi PetPlanner. Diagram dirender oleh
-GitHub dari blok Mermaid di bawah.
+Dokumen ini berisi flowchart alur aplikasi PetPlanner versi 1.10.2. Diagram
+dirender oleh GitHub dari blok Mermaid di bawah.
 
-## 1. Alur utama aplikasi
+## 1. Alur layar dan aksi utama
 
 ```mermaid
 flowchart TD
-    APP(["App dibuka"]) --> PERM{"Izin notifikasi?"}
-    PERM -- "Ya" --> RESCHED["Siapkan ulang notifikasi<br/>untuk jadwal tanpa notificationId"]
-    PERM -- "Tidak" --> BANNER["Banner: notifikasi nonaktif"]
-    RESCHED --> LIST
-    BANNER --> LIST
+    START(["App dibuka"]) --> LIST["JadwalListScreen<br/>Daftar jadwal hari ini"]
 
-    subgraph SCREENS["Layar"]
-        LIST["JadwalListScreen<br/>Daftar jadwal hari ini"]
-        FORM["JadwalFormScreen<br/>Tambah / edit jadwal"]
-        PET["HewanScreen<br/>Daftar hewan"]
-        HISTORY["RiwayatScreen<br/>Kalender dan rekap"]
-        SETTINGS["PengaturanScreen<br/>Notifikasi dan backup"]
-    end
+    LIST -- "⚙" --> SET["PengaturanScreen"]
+    LIST -- "Riwayat" --> HIST["RiwayatScreen"]
+    LIST -- "Hewan" --> PET["HewanScreen"]
+    LIST -- "FAB + / tap kartu" --> FORM["JadwalFormScreen<br/>Tambah / edit jadwal"]
 
-    LIST -- "FAB + / empty state" --> FORM
-    LIST -- "Tap kartu jadwal" --> FORM
-    LIST -- "Tombol Hewan" --> PET
-    LIST -- "Empty state, belum ada hewan" --> PET
-    LIST -- "Tombol Riwayat" --> HISTORY
-    LIST -- "Ikon Pengaturan" --> SETTINGS
     FORM -- "Simpan / kembali" --> LIST
     PET -- "Kembali" --> LIST
-    HISTORY -- "Kembali" --> LIST
-    SETTINGS -- "Kembali" --> LIST
+    HIST -- "Kembali" --> LIST
+    SET -- "Kembali" --> LIST
 
-    subgraph ACTIONS["Aksi utama"]
-        TOGGLE["Centang selesai<br/>tambah/hapus tanggal di riwayat"]
-        DELJ["Hapus jadwal<br/>batalkan notifikasi"]
-        SAVEJ["Simpan jadwal<br/>jadwalkan notifikasi harian"]
-        ADDPET["Tambah / edit hewan"]
-        DELPET["Hapus hewan<br/>hapus jadwal + notifikasinya"]
-        CUSTOM["+ Baru / Kelola<br/>jenis perawatan kustom"]
-        BACKUP["Ekspor / impor JSON<br/>dan hapus semua data"]
-    end
+    LIST --> TOGGLE["Centang selesai"]
+    LIST --> DELJ["Hapus jadwal"]
+    TOGGLE --> DB[("AsyncStorage")]
+    DELJ --> DB
+    DELJ --> CANCEL["Batalkan notifikasi"]
 
-    LIST --> TOGGLE
-    LIST --> DELJ
-    FORM --> SAVEJ
-    FORM --> CUSTOM
-    PET --> ADDPET
-    PET --> DELPET
-    SETTINGS --> BACKUP
+    FORM --> PICK["Pilih hewan, jenis perawatan, jam"]
+    FORM --> CUSTOM["+ Baru / Kelola<br/>jenis perawatan kustom"]
+    PICK --> DUP{"Jadwal serupa<br/>sudah ada?"}
+    DUP -- "Ya" --> ASK["Konfirmasi<br/>Tetap simpan / Batal"]
+    ASK -- "Batal" --> FORM
+    ASK -- "Tetap simpan" --> SAVE["Simpan jadwal"]
+    DUP -- "Tidak" --> SAVE
+    SAVE --> DB
+    SAVE --> DAILY["Jadwalkan pengingat harian<br/>exact alarm Android"]
+    CUSTOM --> DB
 
-    subgraph STORAGE["AsyncStorage"]
-        DB1[("@pets")]
-        DB2[("@schedules")]
-        DB3[("@perawatanKustom")]
-    end
+    PET --> ADDPET["Tambah / edit hewan"]
+    PET --> DELPET["Hapus hewan<br/>+ jadwal & notifikasinya"]
+    ADDPET --> DB
+    DELPET --> DB
+    DELPET --> CANCEL
 
-    subgraph NOTIF["expo-notifications"]
-        N1["scheduleDaily<br/>trigger harian HH:mm"]
-        N2["cancelNotification"]
-    end
+    HIST --> CAL["Kalender bulanan<br/>dan detail tanggal"]
+    CAL --> DB
 
-    TOGGLE --> DB2
-    DELJ --> N2
-    DELJ --> DB2
-    SAVEJ --> N1
-    SAVEJ --> DB2
-    ADDPET --> DB1
-    DELPET --> DB1
-    DELPET --> DB2
-    DELPET --> N2
-    CUSTOM --> DB3
-    CUSTOM --> N1
-    BACKUP --> DB1
-    BACKUP --> DB2
-    BACKUP --> DB3
-    BACKUP --> N2
+    SET --> EXACT["Izinkan Alarms & reminders"]
+    SET --> BACKUP["Ekspor / impor JSON"]
+    SET --> RESET["Hapus semua data"]
+    EXACT --> DAILY
+    BACKUP --> DB
+    RESET --> DB
+    RESET --> CANCEL
 ```
 
-## 2. Alur jenis perawatan kustom
+## 2. Alur notifikasi dan izin exact alarm
+
+```mermaid
+flowchart TD
+    START(["App dibuka / kembali aktif"]) --> PERM{"Izin notifikasi aktif?"}
+    PERM -- "Tidak" --> BANNER["Banner: notifikasi nonaktif"]
+    BANNER --> LIST["Daftar Jadwal"]
+
+    PERM -- "Ya" --> EXACT{"Alarm tepat waktu<br/>sudah aktif?"}
+    EXACT -- "Tidak" --> PROMPT["Prompt:<br/>Aktifkan alarm tepat waktu?"]
+    PROMPT -- "Nanti" --> LIST
+    PROMPT -- "Izinkan" --> SYSTEM["Layar Android:<br/>Alarms & reminders"]
+    SYSTEM --> GRANT{"Izin diberikan?"}
+    GRANT -- "Tidak" --> LIST
+    GRANT -- "Ya" --> REBUILD["Kosongkan notificationId<br/>lalu rescheduleAll"]
+
+    EXACT -- "Ya" --> SYNC["rescheduleMissing:<br/>pertahankan alarm yang valid,<br/>hapus yang yatim"]
+
+    REBUILD --> SCHED["Setiap jadwal:<br/>scheduleDaily"]
+    SYNC --> SCHED
+    SCHED --> ALARM["AlarmManager.setAlarmClock<br/>delivery: alarmClock"]
+    ALARM --> POST["Notifikasi diposting<br/>walau layar mati"]
+    POST --> WAKE{"Layar tidak menyala?"}
+    WAKE -- "Ya" --> OEM["Aktifkan Wake screen for notifications<br/>+ Battery Unrestricted"]
+    WAKE -- "Tidak" --> DONE["Selesai"]
+```
+
+## 3. Alur jenis perawatan kustom
 
 ```mermaid
 flowchart TD
@@ -101,7 +104,7 @@ flowchart TD
     USED -- "Tidak" --> REMOVE["Hapus jenis"]
 ```
 
-## 3. Data yang disimpan
+## 4. Data yang disimpan
 
 | Key | Bentuk data |
 |---|---|
@@ -111,3 +114,13 @@ flowchart TD
 
 `perawatan` berisi `'makan'`, `'mandi'`, `'custom:<id>'`, atau nilai lama
 `'lainnya'`. Status selesai hari ini dihitung dari `riwayat.includes(YYYY-MM-DD)`.
+
+## 5. Catatan notifikasi Android
+
+- Pengingat dijadwalkan dengan trigger `DAILY` dan `delivery: 'alarmClock'`.
+- Aplikasi mendeklarasikan `SCHEDULE_EXACT_ALARM` dan meminta izin melalui
+  prompt di Daftar Jadwal atau kartu **Alarm tepat waktu** di Pengaturan.
+- Tanpa izin tersebut, Android dapat menunda alarm sampai perangkat bangun.
+- Pada perangkat Xiaomi/HyperOS, opsi **Wake screen for notifications** dan
+  pengaturan baterai **Unrestricted** juga diperlukan agar layar menyala saat
+  pengingat masuk.
